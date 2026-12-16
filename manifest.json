@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Wallbreaker - Anti-Adblock Wall Remover",
   "short_name": "Wallbreaker",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Removes \"AdBlock detected\" walls, fakes blocked ad requests (incl. DNS blocking) and restores scrolling. Includes a control dashboard.",
   "permissions": ["storage", "scripting"],
   "host_permissions": ["<all_urls>"],
