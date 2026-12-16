@@ -77,6 +77,17 @@
       desc: 'Removes any large full-screen overlay even without a keyword match. May remove legitimate pop-ups.' }
   ];
 
+  // Built-in per-site selectors (always applied; independent of user settings).
+  const BUILTIN_RULES = {
+    // CNN "Legal Terms and Privacy" consent wall: dimmed fixed backdrop + modal dialog that locks the page.
+    'cnn.com': ['div[aria-hidden="true"]:has(> [role="dialog"][aria-modal="true"] img[alt="CNN Logo"])',
+      // CNN registration / subscription wall ("New Year's sale", sign-in gate) + full-screen backdrop.
+      '.user-account-reg-wall', '.user-account-reg-wall__overlay', '.user-account-reg-wall__modal',
+      // Piano subscription/regwall overlay: modal iframe host + dimmed backdrop.
+      'div.tp-modal', 'div.tp-backdrop', 'div.tp-iframe-wrapper',
+      'iframe[src*="piano.io"]:not([src*="/id"])', 'iframe[src*="tinypass.com"]', 'iframe[name^="offer"]']
+  };
+
   const SPOOF_KINDS = ['fetch', 'xhr', 'script', 'img', 'iframe'];
   const REMOVED_KINDS = ['wall', 'toast', 'rule', 'backdrop', 'aggressive', 'picked'];
   const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -220,8 +231,18 @@
     return out;
   }
 
+  function builtinRulesFor(host) {
+    const out = [];
+    for (const key of Object.keys(BUILTIN_RULES)) {
+      if (hostMatches(host, [key])) out.push(...BUILTIN_RULES[key]);
+    }
+    return out;
+  }
+
   g.WB = {
     DEFAULTS,
+    BUILTIN_RULES,
+    builtinRulesFor,
     MODULES,
     SPOOF_KINDS,
     REMOVED_KINDS,

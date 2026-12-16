@@ -566,6 +566,10 @@ async function runTests() {
     globalThis.chrome.runtime.sendMessage = oldSend;
   }
 
+  assertEq(WB.builtinRulesFor('cnn.com').length, 10, 'cnn built-in rule');
+  assertEq(WB.builtinRulesFor('edition.cnn.com').length, 10, 'cnn subdomain rule');
+  assertEq(WB.builtinRulesFor('notcnn.com').length, 0, 'no suffix-collision match');
+
   print(`OK: ${passed} assertions passed, ${failed} failed.`);
   if (failed > 0) throw new Error('Tests failed');
 }

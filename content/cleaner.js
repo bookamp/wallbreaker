@@ -240,7 +240,7 @@
 
   function applyCustomRules() {
     const roots = [document, ...activeShadowRoots()];
-    for (const sel of WB.rulesFor(HOST, S.customRules)) {
+    for (const sel of [...WB.builtinRulesFor(HOST), ...WB.rulesFor(HOST, S.customRules)]) {
       for (const r of roots) {
         let list;
         try { list = r.querySelectorAll(sel); } catch (_) { continue; }
@@ -269,6 +269,30 @@
     }
   }
 
+  // Paywall/offer frames (Piano / Tinypass): remove the visible frame together with its fixed-position host,
+  // whatever the host element is called.
+  function sweepOfferFrames() {
+    let n = 0;
+    for (const f of document.querySelectorAll('iframe')) {
+      if (isSuppressed(f) || isOurs(f)) continue;
+      const src = f.getAttribute('src') || '';
+      if (!/^https?:\/\/[^/]*(tinypass\.com|piano\.io)\//i.test(src)) continue;
+      if (/\/id\//i.test(src)) continue; // Piano ID (login) frames
+      const r = f.getBoundingClientRect();
+      if (r.width < 200 || r.height < 120) continue;
+      let host = f;
+      for (let cur = f.parentElement, d = 0; cur && cur !== document.body && cur !== document.documentElement && d < 6; cur = cur.parentElement, d++) {
+        const pos = getComputedStyle(cur).position;
+        if (pos === 'fixed' || pos === 'sticky' || /(^|\s)tp-/.test(typeof cur.className === 'string' ? cur.className : '')) host = cur;
+      }
+      if (kill(host, 'wall', 'paywall offer frame')) { wallFound = true; n++; }
+    }
+    // Backdrops Piano leaves behind.
+    for (const el of document.querySelectorAll('.tp-backdrop, .tp-modal')) if (kill(el, 'backdrop', 'paywall backdrop')) { wallFound = true; n++; }
+    if (n) fixPage();
+    return n;
+  }
+
   let styleEl = null;
   function fixPage() {
     if (!wallFound || !document.body) return;
@@ -282,14 +306,23 @@
       }
       for (const el of [document.documentElement, document.body]) {
         const cs = getComputedStyle(el);
-        if (cs.overflowY === 'hidden' || cs.overflow === 'hidden') {
+        if (cs.overflowY === 'hidden' || cs.overflow === 'hidden' || cs.overflowY === 'clip' || cs.overflow === 'clip') {
           el.style.setProperty('overflow', 'auto', 'important');
           el.style.setProperty('overflow-y', 'auto', 'important');
         }
+        if (el.style.height === '100vh') el.style.setProperty('height', 'auto', 'important');
         if (cs.pointerEvents === 'none') el.style.setProperty('pointer-events', 'auto', 'important');
         if (cs.userSelect === 'none') el.style.setProperty('user-select', 'auto', 'important');
       }
-      if (getComputedStyle(document.body).position === 'fixed') document.body.style.setProperty('position', 'static', 'important');
+      if (getComputedStyle(document.body).position === 'fixed') {
+        const b = document.body.style;
+        b.setProperty('position', 'static', 'important');
+        // Scroll-lock scripts also pin the body to the viewport size.
+        b.setProperty('height', 'auto', 'important');
+        b.setProperty('width', 'auto', 'important');
+        b.setProperty('max-height', 'none', 'important');
+        b.setProperty('max-width', 'none', 'important');
+      }
     }
     if (m.removeBlur) {
       const els = [document.documentElement, document.body,
@@ -309,6 +342,7 @@
     const before = pageRemoved;
     scanRoot(document.body, force);
     applyCustomRules();
+    sweepOfferFrames();
     if (wallFound || force) sweepBackdrops(force || S.modules.aggressive);
     else if (S.modules.aggressive) sweepBackdrops(true);
     if (force) wallFound = true;
@@ -332,13 +366,14 @@
       const before = pageRemoved;
       for (const n of nodes) if (n.isConnected) scanRoot(n, false);
       applyCustomRules();
+      sweepOfferFrames();
       if (pageRemoved > before) sweepBackdrops(S.modules.aggressive);
       else if (S.modules.aggressive) sweepBackdrops(true);
     }
     if (needFix || wallFound) { needFix = false; fixPage(); }
   }
 
-  let timers = [];
+  let timers = [], scrollHooked = false;
   function start() {
     if (observer) { schedule(document.body || document.documentElement); return; }
     observer = new MutationObserver((muts) => {
@@ -364,6 +399,20 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', kick, { once: true });
     else kick();
     window.addEventListener('load', kick, { once: true });
+    if (!scrollHooked) {
+      scrollHooked = true;
+      let st = null;
+      window.addEventListener('scroll', () => {
+        if (st || !active) return;
+        st = setTimeout(() => {
+          st = null;
+          if (!active) return;
+          applyCustomRules();
+          sweepOfferFrames();
+          if (wallFound) fixPage();
+        }, 250);
+      }, { passive: true });
+    }
     timers = [1000, 2500, 5000, 9000, 15000, 30000].map((ms) => setTimeout(kick, ms));
   }
   function stop() {
@@ -443,6 +492,7 @@
       handled.delete(el);
       killCounts.delete(el);
       kill(el, 'picked', sel);
+      wallFound = true; sweepBackdrops(false); fixPage(); setTimeout(fixPage, 300);
       saveRule(sel).then(() => toast('Removed. Rule saved for ' + HOST + ': ' + sel), () => toast('Removed: ' + sel));
     };
     const onKey = (e) => {
